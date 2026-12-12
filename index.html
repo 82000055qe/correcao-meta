@@ -2,8 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<!-- Trava: a página não envia nada para a internet. Ao mudar o <script>, recalcule o hash sha256 abaixo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-munkxCln4zMBP6d2DDejkbFXtMHfZV0a7euy9U0GD98='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<!-- Trava: a página não envia nada para a internet. Ao mudar o script da página, recalcule o hash sha256 abaixo. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VNC5k+kzDr5UJvI3gc0xxaBQpb7oE8FNneOg3MkAjkU='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -168,16 +168,28 @@ input[type=range]{accent-color:var(--acc)}
 
     <div class="grp">
       <h2>Meu perfil</h2>
-      <div class="row">
+      <p class="tip" style="margin-top:0">O que aparece no vídeo</p>
+      <div class="row" id="markSel" style="margin-top:4px"><button data-m="none">Nada</button><button data-m="logo">Só a logo</button><button data-m="badge">Selo com voz</button></div>
+      <div class="row" id="logoRow" style="margin-top:8px">
         <label class="btn" for="logoFile">Escolher logo<input type="file" id="logoFile" accept="image/*"></label>
         <button id="logoDel" hidden>Remover logo</button>
       </div>
+      <div id="badgeOpts" hidden>
+        <p class="tip">O selo mostra sua foto, seu @ e barrinhas que se mexem com a sua voz durante a gravação.</p>
+        <div class="row" style="margin-top:6px">
+          <label class="btn" for="photoFile">Escolher foto<input type="file" id="photoFile" accept="image/*"></label>
+          <button id="photoDel" hidden>Remover foto</button>
+        </div>
+        <label class="tip" for="handle" style="display:block">Nome no selo</label>
+        <input type="text" id="handle" autocomplete="off" maxlength="40">
+        <button id="voiceTest" aria-pressed="false" style="width:100%;margin-top:8px">Testar o selo com a minha voz</button>
+      </div>
       <div id="logoOpts" hidden>
-        <p class="tip">Posição (ou arraste a logo no vídeo)</p>
+        <p class="tip">Posição (ou arraste no vídeo)</p>
         <div class="pos" id="corners"></div>
-        <label class="tip" for="logoSize" style="display:block">Tamanho da logo</label>
+        <label class="tip" for="logoSize" style="display:block">Tamanho</label>
         <input type="range" id="logoSize" min="8" max="40" value="18" style="width:100%">
-        <label class="tip" for="logoOp" style="display:block">Transparência da logo</label>
+        <label class="tip" for="logoOp" style="display:block">Transparência</label>
         <input type="range" id="logoOp" min="30" max="100" value="92" style="width:100%">
       </div>
       <label class="tip" for="lw" style="display:block">Espessura do traço</label>
@@ -198,7 +210,7 @@ const ic=d=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke=
 
 /* ---------- state ---------- */
 const S={tool:'pen',color:'#C9A227',lw:+(store.get('lw')||5),shapes:[],redo:[],cur:null,ang:null,hover:null,z:1,px:0,py:0,rot:0,
-  camOn:false,logo:null,lsize:+(store.get('logoSize')||18),lop:+(store.get('logoOp')||92),
+  camOn:false,logo:null,photo:null,mark:store.get('mark')||(store.get('logo')?'logo':'none'),handle:store.get('handle')??'@darlyalves.meta',lev:new Array(15).fill(0),lsize:+(store.get('logoSize')||18),lop:+(store.get('logoOp')||92),
   csize:+(store.get('camSize')||32),cshape:store.get('camShape')||'rect'};
 /* positions are fractions (0 = left/top, 1 = right/bottom) of the free space */
 {const o=store.get('logoPos')||'br',num=k=>{const v=parseFloat(store.get(k));return isNaN(v)?null:v};
@@ -289,7 +301,18 @@ $('camBtn').onclick=async()=>{
 const marg=(W,H)=>Math.min(W,H)*.03;
 function placed(W,H,w,h,fx,fy){const m=marg(W,H);return{x:m+fx*Math.max(0,W-w-2*m),y:m+fy*Math.max(0,H-h-2*m),w,h,fw:Math.max(1,W-w-2*m),fh:Math.max(1,H-h-2*m)}}
 function camRect(W,H){const w=Math.min(W,H)*S.csize/100;return placed(W,H,w,S.cshape==='circle'?w:w*4/3,S.cx,S.cy)}
-function logoRect(W,H){const w=W*S.lsize/100;return placed(W,H,w,w*S.logo.height/S.logo.width,S.lx,S.ly)}
+function markOn(){return S.mark==='badge'||(S.mark==='logo'&&!!S.logo)}
+const mctx=document.createElement('canvas').getContext('2d');
+function badgeBox(W){
+  const u=W*S.lsize/100/2.6,pad=.32*u,ph=1.7*u,fs=.62*u;
+  mctx.font=`600 ${fs}px Outfit,system-ui,sans-serif`;
+  const tw=Math.max(mctx.measureText(S.handle||' ').width,15*u*.36);
+  return{u,pad,ph,fs,tw,w:pad*2+ph+.4*u+tw+pad*.6,h:ph+pad*2};
+}
+function logoRect(W,H){
+  if(S.mark==='badge'){const b=badgeBox(W);return placed(W,H,b.w,b.h,S.lx,S.ly)}
+  const w=W*S.lsize/100;return placed(W,H,w,w*S.logo.height/S.logo.width,S.lx,S.ly);
+}
 /* 3x3 position pickers */
 const POS=[['↖',0,0],['↑',.5,0],['↗',1,0],['←',0,.5],['•',.5,.5],['→',1,.5],['↙',0,1],['↓',.5,1],['↘',1,1]];
 const POSN=['em cima à esquerda','em cima no meio','em cima à direita','no meio à esquerda','no centro','no meio à direita','embaixo à esquerda','embaixo no meio','embaixo à direita'];
@@ -302,18 +325,35 @@ $('camSize').oninput=e=>{S.csize=+e.target.value;store.set('camSize',S.csize)};
 
 /* ---------- logo ---------- */
 function logoUI(){
-  $('logoOpts').hidden=$('logoDel').hidden=!S.logo;
+  $('logoDel').hidden=!S.logo;$('photoDel').hidden=!S.photo;
+  $('logoRow').hidden=S.mark==='none';$('badgeOpts').hidden=S.mark!=='badge';
+  $('logoOpts').hidden=!(S.mark==='badge'||(S.mark==='logo'&&S.logo));
+  for(const b of $('markSel').children)b.setAttribute('aria-pressed',b.dataset.m===S.mark);
   markPos('corners',S.lx,S.ly);$('logoOp').value=S.lop;
   $('logoSize').value=S.lsize;
 }
 function setLogo(src){if(!src){S.logo=null;logoUI();return}const i=new Image();i.onload=()=>{S.logo=i;logoUI()};i.src=src}
 setLogo(store.get('logo'));
+function setPhoto(src){if(!src){S.photo=null;logoUI();return}const i=new Image();i.onload=()=>{S.photo=i;logoUI()};i.src=src}
+setPhoto(store.get('photo'));
+$('handle').value=S.handle;
+$('handle').oninput=e=>{S.handle=e.target.value;store.set('handle',S.handle)};
+$('markSel').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.mark=b.dataset.m;store.set('mark',S.mark);logoUI()};
+$('photoFile').onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const i=new Image();i.onload=()=>{
+    const n=Math.min(i.width,i.height),c=document.createElement('canvas');c.width=c.height=300;
+    c.getContext('2d').drawImage(i,(i.width-n)/2,(i.height-n)/2,n,n,0,0,300,300);
+    const d=c.toDataURL('image/jpeg',.9);store.set('photo',d);setPhoto(d);URL.revokeObjectURL(i.src);
+  };i.src=URL.createObjectURL(f);e.target.value='';
+};
+$('photoDel').onclick=()=>{store.set('photo',null);setPhoto(null)};
 $('logoFile').onchange=e=>{
   const f=e.target.files[0];if(!f)return;
   const i=new Image();i.onload=()=>{
     const k=Math.min(1,600/Math.max(i.width,i.height)),c=document.createElement('canvas');
     c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);
-    const d=c.toDataURL('image/png');store.set('logo',d);setLogo(d);URL.revokeObjectURL(i.src);
+    const d=c.toDataURL('image/png');store.set('logo',d);if(S.mark==='none'){S.mark='logo';store.set('mark','logo')}setLogo(d);URL.revokeObjectURL(i.src);
   };i.src=URL.createObjectURL(f);
 };
 $('logoDel').onclick=()=>{store.set('logo',null);setLogo(null)};
@@ -334,7 +374,7 @@ ov.addEventListener('pointerdown',e=>{
   if(P.size===2){S.cur=null;drag=null;const[a,b]=[...P.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||.01,z:S.z};return}
   {const x=f[0]*ov.width,y=f[1]*ov.height,hit=r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;
    if(S.camOn&&hit(camRect(ov.width,ov.height))){drag={k:'cam',f,x:S.cx,y:S.cy};return}
-   if(S.logo&&S.tool!=='move'&&hit(logoRect(ov.width,ov.height))){drag={k:'logo',f,x:S.lx,y:S.ly};return}}
+   if(markOn()&&S.tool!=='move'&&hit(logoRect(ov.width,ov.height))){drag={k:'logo',f,x:S.lx,y:S.ly};return}}
   if(S.tool==='move'){drag={f,px:S.px,py:S.py};return}
   const p=toVid(f);
   if(S.tool==='angle'){
@@ -423,26 +463,81 @@ function paint(c,W,H){
     c.translate(r.x+r.w/2,r.y+r.h/2);c.scale(-1,1);c.drawImage(cam,-cw*k/2,-ch*k/2,cw*k,ch*k);c.restore();
     c.strokeStyle='#C9A227';c.lineWidth=3*s;shape();c.stroke();
   }
-  if(S.logo){
+  if(S.mark==='logo'&&S.logo){
     const r=logoRect(W,H);
     c.globalAlpha=S.lop/100;c.drawImage(S.logo,r.x,r.y,r.w,r.h);c.globalAlpha=1;
   }
+  if(S.mark==='badge')drawBadge(c,W,H);
 }
+
+/* ---------- selo com voz ---------- */
+let actx=null,an=null,abuf=null,testStream=null;
+function listen(stream){
+  try{
+    actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
+    if(an)an.src.disconnect();
+    const src=actx.createMediaStreamSource(stream);an=actx.createAnalyser();an.fftSize=256;an.smoothingTimeConstant=.5;an.src=src;
+    src.connect(an);abuf=new Uint8Array(an.frequencyBinCount);
+  }catch(e){an=null}
+}
+function unlisten(){if(an){an.src.disconnect();an=null}}
+function levels(){
+  const L=S.lev,n=L.length,mid=(n-1)/2;
+  if(an)an.getByteFrequencyData(abuf);
+  for(let i=0;i<n;i++){
+    const d=Math.abs(i-mid),bin=2+Math.round(d*2.2);
+    const v=an?Math.pow(Math.max(0,abuf[bin]-28)/227,1.15)*(1-d/(mid+3)):0;
+    L[i]=v>L[i]?v:L[i]*.86;
+  }
+}
+function drawBadge(c,W,H){
+  const R=logoRect(W,H),b=badgeBox(W),u=b.u;
+  c.save();c.globalAlpha=S.lop/100;
+  c.fillStyle='rgba(11,31,58,.62)';c.beginPath();c.roundRect(R.x,R.y,R.w,R.h,R.h/2);c.fill();
+  const cx=R.x+b.pad+b.ph/2,cy=R.y+R.h/2,rad=b.ph/2;
+  c.save();c.beginPath();c.arc(cx,cy,rad,0,7);c.clip();
+  if(S.photo)c.drawImage(S.photo,cx-rad,cy-rad,rad*2,rad*2);
+  else if(S.logo){c.fillStyle='#0B1F3A';c.fillRect(cx-rad,cy-rad,rad*2,rad*2);const k=Math.min(rad*1.5/S.logo.width,rad*1.5/S.logo.height);c.drawImage(S.logo,cx-S.logo.width*k/2,cy-S.logo.height*k/2,S.logo.width*k,S.logo.height*k)}
+  else{c.fillStyle='#0B1F3A';c.fillRect(cx-rad,cy-rad,rad*2,rad*2);c.fillStyle='#C9A227';c.font=`700 ${rad*1.2}px Lora,Georgia,serif`;c.textAlign='center';c.textBaseline='middle';c.fillText('M',cx,cy+rad*.05)}
+  c.restore();
+  c.strokeStyle='#C9A227';c.lineWidth=Math.max(1.5,u*.07);c.beginPath();c.arc(cx,cy,rad,0,7);c.stroke();
+  const tx=R.x+b.pad+b.ph+.4*u,ty=cy+u*.42;
+  c.fillStyle='#F5F5F7';c.font=`600 ${b.fs}px Outfit,system-ui,sans-serif`;c.textAlign='left';c.textBaseline='middle';
+  c.shadowColor='rgba(0,0,0,.4)';c.shadowBlur=u*.1;c.fillText(S.handle,tx,ty);c.shadowBlur=0;
+  const n=S.lev.length,bw=u*.2,gap=(b.tw-n*bw)/(n-1),base=cy-u*.4,maxh=u*1.1;
+  for(let i=0;i<n;i++){
+    const v=S.lev[i],h=Math.max(bw*.55,v*maxh),x=tx+i*(bw+gap);
+    c.fillStyle=v>.45?'#E9C95A':'#C9A227';c.globalAlpha=(S.lop/100)*(.55+.45*Math.min(1,v*2+(an?.15:0)));
+    c.beginPath();c.roundRect(x,base-h/2,bw,h,bw/2);c.fill();
+  }
+  c.restore();
+}
+$('voiceTest').onclick=async()=>{
+  if(testStream){testStream.getTracks().forEach(t=>t.stop());testStream=null;if(!rec)unlisten();$('voiceTest').setAttribute('aria-pressed',false);$('voiceTest').textContent='Testar o selo com a minha voz';return}
+  actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume();
+  try{testStream=await navigator.mediaDevices.getUserMedia({audio:true});listen(testStream);
+    $('voiceTest').setAttribute('aria-pressed',true);$('voiceTest').textContent='Parar o teste';
+  }catch(e){$('recInfo').textContent='O microfone está bloqueado. Permita o microfone no navegador.'}
+};
 
 /* ---------- recording ---------- */
 let rec=null,chunks=[],mic=null,t0=0,acc=0,tick=0;
 const rc=document.createElement('canvas'),rx=rc.getContext('2d');
 const MIMES=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
 function loop(){
+  if(S.mark==='badge')levels();
   if(vid.videoWidth&&!wrap.hidden){paint(ctx,ov.width,ov.height);if(rec)paint(rx,rc.width,rc.height)}
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 const elapsed=()=>acc+(rec&&rec.state==='recording'?Date.now()-t0:0);
 async function start(){
+  if(S.mark==='badge'){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}}
   try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
   catch(e){$('recInfo').textContent='O microfone está bloqueado aqui. Permita o microfone no navegador ou use a Gravação de Tela do celular, com o microfone ligado.';return}
   const[w,h]=dims(),k=Math.min(1,1280/Math.max(w,h));
+  if(testStream){testStream.getTracks().forEach(t=>t.stop());testStream=null;$('voiceTest').setAttribute('aria-pressed',false);$('voiceTest').textContent='Testar o selo com a minha voz'}
+  listen(mic);
   rc.width=Math.round(w*k/2)*2;rc.height=Math.round(h*k/2)*2;paint(rx,rc.width,rc.height);
   const stream=new MediaStream([...rc.captureStream(30).getVideoTracks(),...mic.getAudioTracks()]);
   const mime=MIMES.find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m))||'';
@@ -460,7 +555,7 @@ $('pauseBtn').onclick=()=>{
   else{rec.resume();t0=Date.now();$('pauseBtn').textContent='Pausar'}
 };
 function finish(){
-  clearInterval(tick);mic.getTracks().forEach(t=>t.stop());
+  clearInterval(tick);mic.getTracks().forEach(t=>t.stop());unlisten();
   const dur=elapsed()/1000,type=rec.mimeType||'video/webm',blob=new Blob(chunks,{type});
   rec=null;
   $('recBtn').textContent='● Gravar de novo';$('recBtn').classList.remove('on');
