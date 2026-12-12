@@ -3,12 +3,15 @@
 <head>
 <meta charset="utf-8">
 <!-- Trava: a página não envia nada para a internet. Ao mudar o <script>, recalcule o hash sha256 abaixo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-munkxCln4zMBP6d2DDejkbFXtMHfZV0a7euy9U0GD98='; style-src 'unsafe-inline'; img-src data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-munkxCln4zMBP6d2DDejkbFXtMHfZV0a7euy9U0GD98='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Correção META">
 <meta name="theme-color" content="#0B1F3A">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <title>Correção de exercícios</title>
 <meta name="claude:search" content="Ferramenta para corrigir vídeos de exercícios: abrir o vídeo, desenhar setas, linhas e círculos, medir ângulos das articulações, dar zoom e gravar a análise com voz. Tela escura azul-marinho com detalhes dourados, barra de ferramentas ao lado do vídeo. Parecido com apps de análise de movimento e vídeo-feedback para personal trainer.">
 <style>
