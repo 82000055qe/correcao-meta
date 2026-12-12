@@ -69,6 +69,7 @@ input[type=range]{accent-color:var(--acc)}
 .an b{font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .an span{font-size:13px;color:var(--mute)}
 .an button{min-height:40px;font-size:13px;padding:0 10px}
+.pos{display:grid;grid-template-columns:repeat(3,46px);gap:4px;margin-top:4px}.pos button{padding:0;min-height:42px;font-size:17px}
 .del.sure{background:var(--rec);border-color:var(--rec);color:#fff}
 @media(max-width:600px){
   main{padding:10px 10px max(20px,env(safe-area-inset-bottom));gap:12px}
@@ -122,7 +123,7 @@ input[type=range]{accent-color:var(--acc)}
       <button id="rot">Girar</button>
       <button id="camBtn" aria-pressed="false">Minha câmera</button>
     </div>
-    <p class="tip keys">Atalhos: espaço = play/pausa · ← → = quadro a quadro · Ctrl+Z / Ctrl+Y = desfazer / refazer. Ângulo: toque na ponta, na articulação e na outra ponta. Com zoom, use “Mover” ou dois dedos. Arraste o quadro da sua câmera para mudar de lugar.</p>
+    <p class="tip keys">Atalhos: espaço = play/pausa · ← → = quadro a quadro · Ctrl+Z / Ctrl+Y = desfazer / refazer. Ângulo: toque na ponta, na articulação e na outra ponta. Com zoom, use “Mover” ou dois dedos. Arraste a logo ou o quadro da sua câmera para mudar de lugar.</p>
   </section>
 
   <aside>
@@ -144,6 +145,17 @@ input[type=range]{accent-color:var(--acc)}
     </div>
 
     <div class="grp">
+      <h2>Minha câmera</h2>
+      <button id="camBtn2" style="width:100%">Ligar minha câmera</button>
+      <p class="tip">Seu rosto entra no canto do vídeo, junto com a sua voz.</p>
+      <p class="tip">Posição (ou arraste o quadro no vídeo)</p>
+      <div class="pos" id="camPos"></div>
+      <div class="row" id="camShape" style="margin-top:8px"><button data-sh="rect">Retângulo</button><button data-sh="circle">Redondo</button></div>
+      <label class="tip" for="camSize" style="display:block">Tamanho</label>
+      <input type="range" id="camSize" min="18" max="50" value="32" style="width:100%">
+    </div>
+
+    <div class="grp">
       <h2>Minhas análises</h2>
       <div id="list"></div>
     </div>
@@ -155,9 +167,12 @@ input[type=range]{accent-color:var(--acc)}
         <button id="logoDel" hidden>Remover logo</button>
       </div>
       <div id="logoOpts" hidden>
-        <div class="row" id="corners" style="margin-top:8px"></div>
+        <p class="tip">Posição (ou arraste a logo no vídeo)</p>
+        <div class="pos" id="corners"></div>
         <label class="tip" for="logoSize" style="display:block">Tamanho da logo</label>
         <input type="range" id="logoSize" min="8" max="40" value="18" style="width:100%">
+        <label class="tip" for="logoOp" style="display:block">Transparência da logo</label>
+        <input type="range" id="logoOp" min="30" max="100" value="92" style="width:100%">
       </div>
       <label class="tip" for="lw" style="display:block">Espessura do traço</label>
       <input type="range" id="lw" min="2" max="14" value="5" style="width:100%">
@@ -177,7 +192,11 @@ const ic=d=>`<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke=
 
 /* ---------- state ---------- */
 const S={tool:'pen',color:'#C9A227',lw:+(store.get('lw')||5),shapes:[],redo:[],cur:null,ang:null,hover:null,z:1,px:0,py:0,rot:0,
-  camOn:false,camX:.04,camY:.04,logo:null,lpos:store.get('logoPos')||'br',lsize:+(store.get('logoSize')||18)};
+  camOn:false,logo:null,lsize:+(store.get('logoSize')||18),lop:+(store.get('logoOp')||92),
+  csize:+(store.get('camSize')||32),cshape:store.get('camShape')||'rect'};
+/* positions are fractions (0 = left/top, 1 = right/bottom) of the free space */
+{const o=store.get('logoPos')||'br',num=k=>{const v=parseFloat(store.get(k));return isNaN(v)?null:v};
+ S.lx=num('logoX')??(o[1]==='l'?0:1);S.ly=num('logoY')??(o[0]==='t'?0:1);S.cx=num('camX')??0;S.cy=num('camY')??0}
 $('lw').value=S.lw;
 
 /* ---------- rail: tools, colours, clear ---------- */
@@ -248,20 +267,37 @@ function mat(W,H){
 
 /* ---------- my camera (picture in picture) ---------- */
 let camStream=null;
+function camUI(){
+  $('camBtn').setAttribute('aria-pressed',S.camOn);$('camBtn2').textContent=S.camOn?'Desligar minha câmera':'Ligar minha câmera';
+  $('camBtn2').setAttribute('aria-pressed',S.camOn);
+  for(const b of $('camShape').children)b.setAttribute('aria-pressed',b.dataset.sh===S.cshape);
+  markPos('camPos',S.cx,S.cy);$('camSize').value=S.csize;
+}
+$('camBtn2').onclick=()=>$('camBtn').click();
 $('camBtn').onclick=async()=>{
-  if(S.camOn){camStream.getTracks().forEach(t=>t.stop());camStream=null;S.camOn=false;$('camBtn').setAttribute('aria-pressed',false);return}
+  if(S.camOn){camStream.getTracks().forEach(t=>t.stop());camStream=null;S.camOn=false;camUI();return}
   try{camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:640}},audio:false});
-    cam.srcObject=camStream;await cam.play().catch(()=>{});S.camOn=true;$('camBtn').setAttribute('aria-pressed',true);
+    cam.srcObject=camStream;await cam.play().catch(()=>{});S.camOn=true;camUI();
   }catch(e){$('recInfo').textContent='A câmera está bloqueada aqui. Permita a câmera no navegador ou use o link do GitHub.'}
 };
-function camRect(W,H){const w=Math.min(W,H)*.32,h=w*4/3;return{x:S.camX*W,y:S.camY*H,w,h}}
+const marg=(W,H)=>Math.min(W,H)*.03;
+function placed(W,H,w,h,fx,fy){const m=marg(W,H);return{x:m+fx*Math.max(0,W-w-2*m),y:m+fy*Math.max(0,H-h-2*m),w,h,fw:Math.max(1,W-w-2*m),fh:Math.max(1,H-h-2*m)}}
+function camRect(W,H){const w=Math.min(W,H)*S.csize/100;return placed(W,H,w,S.cshape==='circle'?w:w*4/3,S.cx,S.cy)}
+function logoRect(W,H){const w=W*S.lsize/100;return placed(W,H,w,w*S.logo.height/S.logo.width,S.lx,S.ly)}
+/* 3x3 position pickers */
+const POS=[['↖',0,0],['↑',.5,0],['↗',1,0],['←',0,.5],['•',.5,.5],['→',1,.5],['↙',0,1],['↓',.5,1],['↘',1,1]];
+const POSN=['em cima à esquerda','em cima no meio','em cima à direita','no meio à esquerda','no centro','no meio à direita','embaixo à esquerda','embaixo no meio','embaixo à direita'];
+for(const id of ['camPos','corners'])$(id).innerHTML=POS.map(([g,x,y],i)=>`<button data-x="${x}" data-y="${y}" aria-label="${POSN[i]}">${g}</button>`).join('');
+function markPos(id,x,y){for(const b of $(id).children)b.setAttribute('aria-pressed',Math.abs(b.dataset.x-x)<.01&&Math.abs(b.dataset.y-y)<.01)}
+function savePos(){store.set('camX',S.cx);store.set('camY',S.cy);store.set('logoX',S.lx);store.set('logoY',S.ly)}
+$('camPos').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.cx=+b.dataset.x;S.cy=+b.dataset.y;savePos();camUI()};
+$('camShape').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.cshape=b.dataset.sh;store.set('camShape',S.cshape);camUI()};
+$('camSize').oninput=e=>{S.csize=+e.target.value;store.set('camSize',S.csize)};
 
 /* ---------- logo ---------- */
-const CORNERS=[['tl','↖'],['tr','↗'],['bl','↙'],['br','↘']];
-$('corners').innerHTML=CORNERS.map(([k,n])=>`<button data-k="${k}" aria-label="Canto ${n}">${n}</button>`).join('');
 function logoUI(){
   $('logoOpts').hidden=$('logoDel').hidden=!S.logo;
-  for(const b of $('corners').children)b.setAttribute('aria-pressed',b.dataset.k===S.lpos);
+  markPos('corners',S.lx,S.ly);$('logoOp').value=S.lop;
   $('logoSize').value=S.lsize;
 }
 function setLogo(src){if(!src){S.logo=null;logoUI();return}const i=new Image();i.onload=()=>{S.logo=i;logoUI()};i.src=src}
@@ -275,7 +311,9 @@ $('logoFile').onchange=e=>{
   };i.src=URL.createObjectURL(f);
 };
 $('logoDel').onclick=()=>{store.set('logo',null);setLogo(null)};
-$('corners').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lpos=b.dataset.k;store.set('logoPos',S.lpos);logoUI()};
+$('corners').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.lx=+b.dataset.x;S.ly=+b.dataset.y;savePos();logoUI()};
+$('logoOp').oninput=e=>{S.lop=+e.target.value;store.set('logoOp',S.lop)};
+camUI();
 $('logoSize').oninput=e=>{S.lsize=+e.target.value;store.set('logoSize',S.lsize)};
 $('lw').oninput=e=>{S.lw=+e.target.value;store.set('lw',S.lw)};
 
@@ -288,8 +326,9 @@ ov.addEventListener('pointerdown',e=>{
   ov.setPointerCapture(e.pointerId);
   const f=cpt(e);P.set(e.pointerId,f);
   if(P.size===2){S.cur=null;drag=null;const[a,b]=[...P.values()];pinch={d:Math.hypot(a[0]-b[0],a[1]-b[1])||.01,z:S.z};return}
-  if(S.camOn){const r=camRect(ov.width,ov.height),x=f[0]*ov.width,y=f[1]*ov.height;
-    if(x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h){drag={cam:1,f,x:S.camX,y:S.camY};return}}
+  {const x=f[0]*ov.width,y=f[1]*ov.height,hit=r=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;
+   if(S.camOn&&hit(camRect(ov.width,ov.height))){drag={k:'cam',f,x:S.cx,y:S.cy};return}
+   if(S.logo&&S.tool!=='move'&&hit(logoRect(ov.width,ov.height))){drag={k:'logo',f,x:S.lx,y:S.ly};return}}
   if(S.tool==='move'){drag={f,px:S.px,py:S.py};return}
   const p=toVid(f);
   if(S.tool==='angle'){
@@ -304,7 +343,11 @@ ov.addEventListener('pointermove',e=>{
   if(P.has(e.pointerId))P.set(e.pointerId,f);
   if(pinch&&P.size===2){const[a,b]=[...P.values()];setZoom(pinch.z*Math.hypot(a[0]-b[0],a[1]-b[1])/pinch.d);return}
   if(drag){
-    if(drag.cam){S.camX=Math.min(.9,Math.max(0,drag.x+f[0]-drag.f[0]));S.camY=Math.min(.9,Math.max(0,drag.y+f[1]-drag.f[1]))}
+    if(drag.k){
+      const R=drag.k==='cam'?camRect(ov.width,ov.height):logoRect(ov.width,ov.height),cl=v=>Math.min(1,Math.max(0,v));
+      const nx=cl(drag.x+(f[0]-drag.f[0])*ov.width/R.fw),ny=cl(drag.y+(f[1]-drag.f[1])*ov.height/R.fh);
+      if(drag.k==='cam'){S.cx=nx;S.cy=ny}else{S.lx=nx;S.ly=ny}
+    }
     else{S.px=drag.px+f[0]-drag.f[0];S.py=drag.py+f[1]-drag.f[1]}
     return;
   }
@@ -315,6 +358,7 @@ ov.addEventListener('pointermove',e=>{
 function up(e){
   P.delete(e.pointerId);
   if(P.size<2)pinch=null;
+  if(drag&&drag.k){savePos();drag.k==='cam'?camUI():logoUI()}
   drag=null;
   const c=S.cur;S.cur=null;
   if(c&&(c.t==='pen'||Math.hypot(c.p[1][0]-c.p[0][0],c.p[1][1]-c.p[0][1])>.005))add(c);
@@ -368,13 +412,14 @@ function paint(c,W,H){
   c.shadowBlur=0;
   if(S.camOn&&cam.videoWidth){
     const r=camRect(W,H),cw=cam.videoWidth,ch=cam.videoHeight,k=Math.max(r.w/cw,r.h/ch);
-    c.save();c.beginPath();c.roundRect(r.x,r.y,r.w,r.h,12*s);c.clip();
+    const shape=()=>{c.beginPath();S.cshape==='circle'?c.arc(r.x+r.w/2,r.y+r.h/2,r.w/2,0,7):c.roundRect(r.x,r.y,r.w,r.h,12*s)};
+    c.save();shape();c.clip();
     c.translate(r.x+r.w/2,r.y+r.h/2);c.scale(-1,1);c.drawImage(cam,-cw*k/2,-ch*k/2,cw*k,ch*k);c.restore();
-    c.strokeStyle='#C9A227';c.lineWidth=3*s;c.beginPath();c.roundRect(r.x,r.y,r.w,r.h,12*s);c.stroke();
+    c.strokeStyle='#C9A227';c.lineWidth=3*s;shape();c.stroke();
   }
   if(S.logo){
-    const w=W*S.lsize/100,h=w*S.logo.height/S.logo.width,m=Math.min(W,H)*.03;
-    c.globalAlpha=.92;c.drawImage(S.logo,S.lpos[1]==='l'?m:W-w-m,S.lpos[0]==='t'?m:H-h-m,w,h);c.globalAlpha=1;
+    const r=logoRect(W,H);
+    c.globalAlpha=S.lop/100;c.drawImage(S.logo,r.x,r.y,r.w,r.h);c.globalAlpha=1;
   }
 }
 
