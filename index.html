@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Trava: a página não envia nada para a internet. Ao mudar o script da página, recalcule o hash sha256 abaixo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-VNC5k+kzDr5UJvI3gc0xxaBQpb7oE8FNneOg3MkAjkU='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KI3wKmeSBAcXHvDAzvb1gtImNUY0A+gTl5C+/w+csys='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -113,6 +113,7 @@ input[type=range]{accent-color:var(--acc)}
       <button id="play" disabled><span id="playL">▶ Reproduzir</span></button>
       <button id="back" class="ib" disabled aria-label="Voltar 1 quadro">◀|</button>
       <button id="fwd" class="ib" disabled aria-label="Avançar 1 quadro">|▶</button>
+      <button id="snd" disabled aria-pressed="false"></button>
       <select id="speed" disabled aria-label="Velocidade">
         <option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option>
       </select>
@@ -250,7 +251,7 @@ $('stage').addEventListener('dragover',e=>e.preventDefault());
 $('stage').addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
 vid.addEventListener('loadedmetadata',()=>{
   $('empty').hidden=true;wrap.hidden=false;fit();
-  for(const id of ['play','back','fwd','speed','seek','recBtn'])$(id).disabled=false;
+  for(const id of ['play','back','fwd','speed','seek','recBtn','snd'])$(id).disabled=!!(id==='snd'&&rec);
   $('recInfo').textContent='Pause no erro, desenhe e explique falando. Tudo entra na gravação.';
   vid.currentTime=0.001;
 });
@@ -266,6 +267,11 @@ const ro=new ResizeObserver(fit);ro.observe($('stage'));
 function toggle(){vid.paused?vid.play():vid.pause()}
 $('play').onclick=toggle;
 vid.onplay=()=>$('playL').textContent='❚❚ Pausar';
+/* som do vídeo da aluna: começa desligado; durante a gravação fica sempre desligado */
+const SPK='<path d="M4 9h4l5-4v14l-5-4H4z"/>';
+function sndUI(){$('snd').innerHTML=ic(SPK+(vid.muted?'<path d="M17 9l5 6M22 9l-5 6"/>':'<path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'))+(vid.muted?'Som desligado':'Som ligado');$('snd').setAttribute('aria-pressed',!vid.muted)}
+$('snd').onclick=()=>{vid.muted=!vid.muted;sndUI()};
+sndUI();
 vid.onpause=()=>$('playL').textContent='▶ Reproduzir';
 const step=n=>{vid.pause();vid.currentTime=Math.min(vid.duration,Math.max(0,vid.currentTime+n/30))};
 $('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
@@ -535,6 +541,7 @@ async function start(){
   if(S.mark==='badge'){try{actx=actx||new (window.AudioContext||window.webkitAudioContext)();actx.resume()}catch(e){}}
   try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
   catch(e){$('recInfo').textContent='O microfone está bloqueado aqui. Permita o microfone no navegador ou use a Gravação de Tela do celular, com o microfone ligado.';return}
+  S.wasMuted=vid.muted;vid.muted=true;$('snd').disabled=true;sndUI();
   const[w,h]=dims(),k=Math.min(1,1280/Math.max(w,h));
   if(testStream){testStream.getTracks().forEach(t=>t.stop());testStream=null;$('voiceTest').setAttribute('aria-pressed',false);$('voiceTest').textContent='Testar o selo com a minha voz'}
   listen(mic);
@@ -555,6 +562,7 @@ $('pauseBtn').onclick=()=>{
   else{rec.resume();t0=Date.now();$('pauseBtn').textContent='Pausar'}
 };
 function finish(){
+  vid.muted=S.wasMuted!==false;$('snd').disabled=false;sndUI();
   clearInterval(tick);mic.getTracks().forEach(t=>t.stop());unlisten();
   const dur=elapsed()/1000,type=rec.mimeType||'video/webm',blob=new Blob(chunks,{type});
   rec=null;
