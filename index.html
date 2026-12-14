@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Trava: a página não envia nada para a internet. Ao mudar o script da página, recalcule o hash sha256 abaixo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ILa7bXSGIjpHkd1xASYsH4auehsnm8iVvQZxbi7XtHQ='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-GLidbgFjZZaqLYHYC8It4YmRKYbvYmVEQ+o83F/hiSo='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -86,6 +86,16 @@ input[type=range]{accent-color:var(--acc)}
 .an span{font-size:13px;color:var(--mute)}
 .an button{min-height:40px;font-size:13px;padding:0 10px}
 .pos{display:grid;grid-template-columns:repeat(3,46px);gap:4px;margin-top:4px}.pos button{padding:0;min-height:42px;font-size:17px}
+.stat b{display:block;font-family:Lora,Georgia,serif;font-size:56px;line-height:1;color:var(--acc);font-weight:700}
+.stat span{font-size:16px}
+.mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:12px 0}
+.mini div{background:var(--bg);border-radius:10px;padding:8px;text-align:center;font-size:13px;color:var(--mute)}
+.mini strong{display:block;font-size:20px;color:var(--ink)}
+.week{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;align-items:end;height:112px;margin-bottom:12px}
+.week div{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;font-size:12px;color:var(--mute);gap:3px}
+.week i{display:block;width:100%;max-width:26px;border-radius:5px 5px 2px 2px;background:var(--line);min-height:4px}
+.week .hoje i{background:var(--acc)}.week .hoje{color:var(--ink);font-weight:600}
+#storyOut img{width:100%;max-width:260px;display:block;margin:10px auto;border-radius:10px}
 .del.sure{background:var(--rec);border-color:var(--rec);color:#fff}
 @media(max-width:600px){
   main{padding:10px 10px max(20px,env(safe-area-inset-bottom));gap:12px}
@@ -162,6 +172,19 @@ input[type=range]{accent-color:var(--acc)}
           <a id="dl" class="btn" href="#">Baixar</a>
         </div>
       </div>
+    </div>
+
+    <div class="grp" id="stats">
+      <h2>Seu ritmo</h2>
+      <div class="stat"><b id="stToday">0</b><span id="stTodayL">análises feitas hoje</span></div>
+      <div class="mini"><div><strong id="stWeek">0</strong>na semana</div><div><strong id="stMonth">0</strong>no mês</div><div><strong id="stTotal">0</strong>no total</div></div>
+      <div class="week" id="stDays" aria-label="Análises nos últimos 7 dias"></div>
+      <button id="storyBtn" style="width:100%">Criar imagem para o story</button>
+      <div id="storyOut" hidden>
+        <img id="storyImg" alt="Imagem para o story com o número de análises de hoje">
+        <div class="row"><button id="storyShare" class="pri" hidden style="flex:1">Enviar</button><a id="storyDl" class="btn" href="#" style="flex:1">Baixar</a></div>
+      </div>
+      <p class="tip">Regravar o mesmo vídeo conta uma vez só. Apagar uma análise da lista não tira ela da contagem.</p>
     </div>
 
     <div class="grp">
@@ -257,7 +280,7 @@ let url=null;
 function load(f){
   if(!f||!f.type.startsWith('video'))return;
   if(url)URL.revokeObjectURL(url);
-  url=URL.createObjectURL(f);vid.src=url;S.recorded=false;S.shapes=[];S.redo=[];S.ang=null;S.px=S.py=0;S.rot=0;setZoom(1);
+  url=URL.createObjectURL(f);vid.src=url;S.recorded=false;S.vkey=[f.name,f.size,f.lastModified].join('|');S.shapes=[];S.redo=[];S.ang=null;S.px=S.py=0;S.rot=0;setZoom(1);
 }
 $('file').onchange=e=>{load(e.target.files[0]);e.target.value=''};
 $('stage').addEventListener('dragover',e=>e.preventDefault());
@@ -659,6 +682,7 @@ function finish(){
   const item={aluna:$('aluna').value.trim()||'Sem nome',date:Date.now(),type,dur,blob};
   showResult(item);
   $('recInfo').textContent=`Pronto: ${fmt(dur)} · ${(blob.size/1048576).toFixed(1)} MB · salvo em Minhas análises`;
+  logAnalysis(item);
   dbPut(item).then(renderList).catch(()=>{$('recInfo').textContent=`Pronto: ${fmt(dur)} · não foi possível salvar neste aparelho, baixe o vídeo`});
 }
 $('recBtn').onclick=()=>{if(!rec)return start();if(rec.state==='recording')acc+=Date.now()-t0;t0=Date.now();rec.stop()};
@@ -697,6 +721,64 @@ $('list').onclick=async e=>{
   else{await dbDel(it.id).catch(()=>{});renderList()}
 };
 renderList();
+
+/* ---------- contagem de análises (fica no aparelho; apagar da lista não desconta) ---------- */
+const dkey=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+function getLog(){try{const v=JSON.parse(store.get('statsLog'));return Array.isArray(v)?v:null}catch(e){return null}}
+function setLog(l){store.set('statsLog',JSON.stringify(l.slice(-5000)))}
+function logAnalysis(it){
+  const l=getLog()||[],day=dkey(it.date),k=S.vkey||('aluna:'+it.aluna+':'+it.date);
+  if(!l.some(e=>e.d===day&&e.k===k))l.push({t:it.date,d:day,k});
+  setLog(l);renderStats();
+}
+async function seedLog(){ /* análises gravadas antes da contagem existir */
+  if(getLog())return;
+  try{const all=await dbAll();setLog(all.map(it=>({t:it.date,d:dkey(it.date),k:'antiga:'+it.id})))}catch(e){setLog([])}
+  renderStats();
+}
+const DIAS=['dom','seg','ter','qua','qui','sex','sáb'];
+function renderStats(){
+  const l=getLog()||[],now=new Date(),today=dkey(now);
+  const mon=new Date(now);mon.setHours(0,0,0,0);mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
+  const m0=new Date(now.getFullYear(),now.getMonth(),1).getTime();
+  const n=l.filter(e=>e.d===today).length;
+  $('stToday').textContent=n;$('stTodayL').textContent=n===1?'análise feita hoje':'análises feitas hoje';
+  $('stWeek').textContent=l.filter(e=>e.t>=mon.getTime()).length;
+  $('stMonth').textContent=l.filter(e=>e.t>=m0).length;
+  $('stTotal').textContent=l.length;
+  const days=[];for(let i=6;i>=0;i--){const d=new Date(now);d.setDate(d.getDate()-i);days.push(d)}
+  const cnt=days.map(d=>l.filter(e=>e.d===dkey(d)).length),mx=Math.max(1,...cnt);
+  $('stDays').innerHTML=days.map((d,i)=>`<div class="${i===6?'hoje':''}" title="${cnt[i]}"><span>${cnt[i]||''}</span><i style="height:${Math.round(cnt[i]/mx*56)+4}px"></i>${i===6?'hoje':DIAS[d.getDay()]}</div>`).join('');
+}
+seedLog();renderStats();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderStats()});
+
+/* ---------- imagem para o story ---------- */
+const MESES=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+let storyUrl=null;
+$('storyBtn').onclick=async()=>{
+  const n=(getLog()||[]).filter(e=>e.d===dkey(Date.now())).length,now=new Date();
+  try{await Promise.all([document.fonts.load('700 100px Lora'),document.fonts.load('400 40px Outfit'),document.fonts.load('600 40px Outfit')])}catch(e){}
+  const c=document.createElement('canvas');c.width=1080;c.height=1920;const g=c.getContext('2d');
+  g.fillStyle='#0B1F3A';g.fillRect(0,0,1080,1920);
+  g.fillStyle='#112A4C';g.beginPath();g.roundRect(90,560,900,760,36);g.fill();
+  g.textAlign='center';g.textBaseline='alphabetic';
+  g.fillStyle='#AAB4C3';g.font='400 44px Outfit,system-ui,sans-serif';g.fillText(now.getDate()+' de '+MESES[now.getMonth()],540,470);
+  g.fillStyle='#C9A227';g.font='700 360px Lora,Georgia,serif';g.fillText(String(n),540,980);
+  g.fillStyle='#F5F5F7';g.font='700 64px Lora,Georgia,serif';
+  g.fillText(n===1?'análise de movimento':'análises de movimento',540,1110);g.fillText('feita'+(n===1?'':'s')+' hoje',540,1195);
+  g.fillStyle='#C9A227';g.fillRect(470,1250,140,6);
+  g.fillStyle='#F5F5F7';g.font='600 46px Outfit,system-ui,sans-serif';g.fillText(S.handle||'@darlyalves.meta',540,1560);
+  g.fillStyle='#AAB4C3';g.font='400 38px Outfit,system-ui,sans-serif';g.fillText('Método META',540,1625);
+  c.toBlob(b=>{
+    if(!b)return;if(storyUrl)URL.revokeObjectURL(storyUrl);storyUrl=URL.createObjectURL(b);
+    $('storyImg').src=storyUrl;$('storyDl').href=storyUrl;$('storyDl').download=`analises-${dkey(Date.now())}.png`;
+    const file=new File([b],`analises-${dkey(Date.now())}.png`,{type:'image/png'});
+    $('storyShare').hidden=!(navigator.canShare&&navigator.canShare({files:[file]}));
+    $('storyShare').onclick=()=>navigator.share({files:[file]}).catch(()=>{});
+    $('storyOut').hidden=false;
+  },'image/png');
+};
 }
 </script>
 </body>
