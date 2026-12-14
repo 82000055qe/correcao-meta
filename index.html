@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Trava: a página não envia nada para a internet. Ao mudar o script da página, recalcule o hash sha256 abaixo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-KI3wKmeSBAcXHvDAzvb1gtImNUY0A+gTl5C+/w+csys='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-fLt87WekhNKEoqNZfxZeQSwHsy+sx3e62XJKS2ybSwA='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -49,7 +49,13 @@ svg{flex:none}
 #rail .sw{width:30px;height:30px;min-height:30px;padding:0;border-radius:50%;border:3px solid var(--bg);margin:0 auto;outline:1px solid var(--line)}
 #rail .sw[aria-pressed=true]{outline:3px solid var(--ink);border-color:var(--bg)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
-#seek{flex:1 1 100%;accent-color:var(--acc);height:36px;margin:2px 0}
+#seek{flex:1 1 100%;position:relative;height:44px;margin:2px 0;touch-action:none;cursor:pointer;border-radius:10px}
+#seek[aria-disabled=true]{opacity:.35;pointer-events:none}
+#seek:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#seekIn{position:absolute;left:14px;right:14px;top:0;bottom:0}
+#seekIn::before{content:'';position:absolute;left:0;right:0;top:19px;height:6px;border-radius:3px;background:var(--line)}
+#seekFill{position:absolute;left:0;top:19px;height:6px;border-radius:3px;background:var(--acc);width:0}
+#seekThumb{position:absolute;top:8px;left:0;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:var(--acc);border:3px solid var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.4)}
 #time{font-variant-numeric:tabular-nums;color:var(--mute);font-size:14px}
 #zoomV{min-width:48px;text-align:center;font-variant-numeric:tabular-nums;font-size:14px}
 .ib{padding:0 12px}
@@ -110,6 +116,7 @@ input[type=range]{accent-color:var(--acc)}
     </div>
 
     <div class="bar">
+      <button id="toStart" disabled aria-label="Voltar ao início">⏮ Início</button>
       <button id="play" disabled><span id="playL">▶ Reproduzir</span></button>
       <button id="back" class="ib" disabled aria-label="Voltar 1 quadro">◀|</button>
       <button id="fwd" class="ib" disabled aria-label="Avançar 1 quadro">|▶</button>
@@ -118,7 +125,7 @@ input[type=range]{accent-color:var(--acc)}
         <option value="0.25">0,25×</option><option value="0.5">0,5×</option><option value="1" selected>1×</option>
       </select>
       <span id="time">0:00 / 0:00</span>
-      <input type="range" id="seek" min="0" max="1000" value="0" step="1" disabled aria-label="Posição do vídeo">
+      <div id="seek" role="slider" tabindex="0" aria-label="Posição do vídeo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-disabled="true"><div id="seekIn"><div id="seekFill"></div><div id="seekThumb"></div></div></div>
     </div>
     <div class="bar">
       <button id="undo">↶ Desfazer</button>
@@ -251,7 +258,8 @@ $('stage').addEventListener('dragover',e=>e.preventDefault());
 $('stage').addEventListener('drop',e=>{e.preventDefault();load(e.dataTransfer.files[0])});
 vid.addEventListener('loadedmetadata',()=>{
   $('empty').hidden=true;wrap.hidden=false;fit();
-  for(const id of ['play','back','fwd','speed','seek','recBtn','snd'])$(id).disabled=!!(id==='snd'&&rec);
+  for(const id of ['toStart','play','back','fwd','speed','recBtn','snd'])$(id).disabled=!!(id==='snd'&&rec);
+  $('seek').setAttribute('aria-disabled','false');
   $('recInfo').textContent='Pause no erro, desenhe e explique falando. Tudo entra na gravação.';
   vid.currentTime=0.001;
 });
@@ -273,11 +281,45 @@ function sndUI(){$('snd').innerHTML=ic(SPK+(vid.muted?'<path d="M17 9l5 6M22 9l-
 $('snd').onclick=()=>{vid.muted=!vid.muted;sndUI()};
 sndUI();
 vid.onpause=()=>$('playL').textContent='▶ Reproduzir';
-const step=n=>{vid.pause();vid.currentTime=Math.min(vid.duration,Math.max(0,vid.currentTime+n/30))};
+const step=n=>{vid.pause();vid.currentTime=Math.min(dur(),Math.max(0,vid.currentTime+n/30))};
 $('back').onclick=()=>step(-1);$('fwd').onclick=()=>step(1);
 $('speed').onchange=e=>vid.playbackRate=+e.target.value;
-$('seek').oninput=e=>{vid.currentTime=e.target.value/1000*vid.duration};
-vid.ontimeupdate=()=>{$('seek').value=vid.currentTime/vid.duration*1000||0;$('time').textContent=fmt(vid.currentTime)+' / '+fmt(vid.duration)};
+/* ---------- barra de tempo ----------
+   Enquanto arrasta: o vídeo pausa, a barra não é puxada de volta e só um pulo
+   por vez é pedido ao vídeo (o iPhone trava se receber vários seguidos). */
+const sk=$('seek');
+const dur=()=>isFinite(vid.duration)&&vid.duration>0?vid.duration:(vid.seekable.length?vid.seekable.end(vid.seekable.length-1):0);
+let scrub=null,seekBusy=false,seekNext=null,lastTxt='';
+function setBar(f){f=Math.max(0,Math.min(1,f||0));const pc=f*100+'%';$('seekFill').style.width=pc;$('seekThumb').style.left=pc;sk.setAttribute('aria-valuenow',Math.round(f*100))}
+function setTime(t){const x=fmt(t)+' / '+fmt(dur());if(x!==lastTxt){lastTxt=x;$('time').textContent=x}}
+function seekTo(t){
+  if(seekBusy){seekNext=t;return}
+  seekBusy=true;seekNext=null;
+  if(vid.fastSeek)vid.fastSeek(t);else vid.currentTime=t;
+}
+vid.addEventListener('seeked',()=>{seekBusy=false;if(seekNext!=null){const t=seekNext;seekNext=null;seekTo(t)}});
+function scrubTo(f){scrub.f=f;setBar(f);const t=f*dur();setTime(t);seekTo(t)}
+function endScrub(){
+  if(!scrub)return;const{f,was}=scrub;scrub=null;seekNext=null;seekBusy=false;
+  if(f!=null)vid.currentTime=Math.min(f*dur(),Math.max(0,dur()-.05));
+  if(was)vid.play().catch(()=>{});
+}
+const fracAt=e=>{const r=$('seekIn').getBoundingClientRect();return Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))};
+sk.addEventListener('pointerdown',e=>{
+  if(!dur())return;e.preventDefault();sk.setPointerCapture(e.pointerId);
+  scrub={was:!vid.paused&&!vid.ended,f:null};vid.pause();scrubTo(fracAt(e));
+});
+sk.addEventListener('pointermove',e=>{if(scrub&&sk.hasPointerCapture(e.pointerId))scrubTo(fracAt(e))});
+sk.addEventListener('pointerup',endScrub);sk.addEventListener('pointercancel',endScrub);sk.addEventListener('lostpointercapture',endScrub);
+sk.addEventListener('keydown',e=>{
+  const d=dur();if(!d)return;
+  const k={ArrowLeft:-1,ArrowRight:1,PageDown:-5,PageUp:5}[e.key];
+  if(k!=null){e.preventDefault();e.stopPropagation();vid.currentTime=Math.max(0,Math.min(d,vid.currentTime+k))}
+  else if(e.key==='Home'){e.preventDefault();e.stopPropagation();vid.currentTime=0}
+  else if(e.key==='End'){e.preventDefault();e.stopPropagation();vid.currentTime=d}
+});
+$('toStart').onclick=()=>{vid.currentTime=0;setBar(0);setTime(0)};
+function syncBar(){if(scrub||!vid.src)return;const d=dur();if(d){setBar(vid.currentTime/d);setTime(vid.currentTime)}}
 
 /* ---------- view: zoom, pan, rotate ---------- */
 function setZoom(z){S.z=Math.min(5,Math.max(1,z));if(S.z===1)S.px=S.py=0;$('zoomV').textContent=Math.round(S.z*100)+'%'}
@@ -532,6 +574,7 @@ const rc=document.createElement('canvas'),rx=rc.getContext('2d');
 const MIMES=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
 function loop(){
   if(S.mark==='badge')levels();
+  syncBar();
   if(vid.videoWidth&&!wrap.hidden){paint(ctx,ov.width,ov.height);if(rec)paint(rx,rc.width,rc.height)}
   requestAnimationFrame(loop);
 }
