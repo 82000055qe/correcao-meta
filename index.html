@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <!-- Trava: a página não envia nada para a internet. Ao mudar o script da página, recalcule o hash sha256 abaixo. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YyyZSvv0AF9CzE1yGYeR2FZbs3JjOU2Z78Lo31+aQfw='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-0t3uM8ObiKJi7hZ7ZMiKIIrgaAq0hDe2Q0EqQx+FYkU='; style-src 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -41,7 +41,10 @@ svg{flex:none}
 #wrap{position:relative;z-index:1}
 #ov{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
 #ov.move{cursor:grab}
-#vid{position:absolute;left:50%;top:50%;width:2px;height:2px;transform:translate(-50%,-50%);object-fit:fill;z-index:0;pointer-events:none}
+/* o vídeo aparece de verdade (o Safari não atualiza a cópia na tela de desenho com o vídeo pausado);
+   os desenhos ficam numa camada transparente por cima */
+#vbox{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;z-index:0;background:#000;pointer-events:none}
+#vid{position:absolute;left:0;top:0;transform-origin:0 0;max-width:none;object-fit:fill;pointer-events:none}
 #camVid{position:absolute;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none}
 #empty{display:grid;place-items:center;gap:14px;text-align:center;padding:40px 20px;color:var(--mute)}
 #empty strong{color:var(--ink);font-size:22px;line-height:1.2}
@@ -110,7 +113,7 @@ input[type=range]{accent-color:var(--acc)}
           <span>Toque em “+ Vídeo” ou arraste o arquivo aqui</span>
         </div>
         <div id="wrap" hidden><canvas id="ov"></canvas></div>
-        <video id="vid" playsinline muted preload="auto"></video>
+        <div id="vbox"><video id="vid" playsinline muted preload="auto"></video></div>
         <video id="camVid" playsinline muted autoplay></video>
       </div>
       <div id="rail"></div>
@@ -269,8 +272,17 @@ function fit(){
   if(!vid.videoWidth)return;
   const[w,h]=dims(),ar=w/h,maxH=Math.max(innerHeight*(innerWidth<=600?.6:.74),$('rail').offsetHeight);
   const W=Math.min($('stage').clientWidth,maxH*ar);
-  wrap.style.width=W+'px';wrap.style.height=W/ar+'px';vid.style.width=W+'px';vid.style.height=W/ar+'px';
+  wrap.style.width=W+'px';wrap.style.height=W/ar+'px';placeVid();
   const d=Math.min(devicePixelRatio||1,2);ov.width=Math.round(W*d);ov.height=Math.round(W/ar*d);
+}
+let vT='';
+function placeVid(){
+  if(!vid.videoWidth||wrap.hidden)return;
+  const b=$('vbox').style,W=wrap.clientWidth,H=wrap.clientHeight;
+  b.left=wrap.offsetLeft+'px';b.top=wrap.offsetTop+'px';b.width=W+'px';b.height=H+'px';
+  vid.style.width=vid.videoWidth+'px';vid.style.height=vid.videoHeight+'px';
+  const M=mat(W,H),t=`matrix(${M.a},${M.b},${M.c},${M.d},${M.e},${M.f})`;
+  if(t!==vT){vT=t;vid.style.transform=t}
 }
 const ro=new ResizeObserver(fit);ro.observe($('stage'));
 function toggle(){vid.paused?vid.play():vid.pause()}
@@ -315,7 +327,8 @@ function goTo(t,thenPlay){
   function ok(){if(Math.abs(vid.currentTime-t)<.35){clearTimeout(tm);vid.removeEventListener('seeked',ok);if(thenPlay)vid.play().catch(()=>{})}}
   vid.addEventListener('seeked',ok);
 }
-vid.addEventListener('seeked',()=>{seekBusy=false;if(seekNext!=null){const t=seekNext;seekNext=null;seekTo(t)}});
+vid.addEventListener('seeked',()=>{if(rec&&vid.paused&&!scrub){const p=vid.play();p&&p.then(()=>vid.pause(),()=>{})}
+  seekBusy=false;if(seekNext!=null){const t=seekNext;seekNext=null;seekTo(t)}});
 function scrubTo(f){scrub.f=f;setBar(f);const t=f*dur();setTime(t);seekTo(t)}
 function endScrub(){
   if(!scrub)return;const{f,was}=scrub;scrub=null;seekNext=null;seekBusy=false;
@@ -486,10 +499,11 @@ addEventListener('keydown',e=>{
 });
 
 /* ---------- painting: same for screen and recording ---------- */
-function paint(c,W,H){
-  c.setTransform(1,0,0,1,0,0);c.fillStyle='#000';c.fillRect(0,0,W,H);
+function paint(c,W,H,screen){
+  c.setTransform(1,0,0,1,0,0);
+  if(screen)c.clearRect(0,0,W,H);else{c.fillStyle='#000';c.fillRect(0,0,W,H)}
   const M=mat(W,H),vw=vid.videoWidth,vh=vid.videoHeight,s=Math.max(W,H)/900;
-  c.setTransform(M.a,M.b,M.c,M.d,M.e,M.f);c.drawImage(vid,0,0,vw,vh);c.setTransform(1,0,0,1,0,0);
+  if(!screen){c.setTransform(M.a,M.b,M.c,M.d,M.e,M.f);c.drawImage(vid,0,0,vw,vh);c.setTransform(1,0,0,1,0,0)}
   const tp=([x,y])=>{const q=M.transformPoint({x:x*vw,y:y*vh});return[q.x,q.y]};
   const all=visible();if(S.cur)all.push(S.cur);
   if(S.ang)all.push({...S.ang,p:S.hover?[...S.ang.p,S.hover]:S.ang.p});
@@ -592,7 +606,7 @@ const MIMES=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;co
 function loop(){
   if(S.mark==='badge')levels();
   syncBar();
-  if(vid.videoWidth&&!wrap.hidden){paint(ctx,ov.width,ov.height);if(rec)paint(rx,rc.width,rc.height)}
+  if(vid.videoWidth&&!wrap.hidden){placeVid();paint(ctx,ov.width,ov.height,true);if(rec)paint(rx,rc.width,rc.height)}
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
